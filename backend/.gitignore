@@ -4,3 +4,4 @@ uploads
 *.db
 .env
 loader.min.js
+web-v3.min.js

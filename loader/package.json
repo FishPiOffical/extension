@@ -4,9 +4,9 @@
   "description": "load fishpi extension",
   "main": "src/index.ts",
   "scripts": {
-    "dev": "tsdown && shx mv ./dist/loader.mjs ../backend/loader.min.js",
+    "dev": "tsdown && shx mv ./dist/loader.mjs ../backend/loader.min.js && shx mv ./dist/web-v3.mjs ../backend/web-v3.min.js",
     "build": "tsdown",
-    "postbuild": "shx mv ./dist/loader.mjs ../release/loader.min.js"
+    "postbuild": "shx mv ./dist/loader.mjs ../release/loader.min.js && shx mv ./dist/web-v3.mjs ../release/web-v3.min.js"
   },
   "author": "Hancel.Lin",
   "license": "MIT",

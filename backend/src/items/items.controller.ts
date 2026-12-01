@@ -13,6 +13,7 @@ import {
   Res,
   Delete,
   NotFoundException,
+  ServiceUnavailableException,
 } from '@nestjs/common';
 import { JwtAuthGuard } from '../auth/jwt-auth.guard';
 import { ItemsService } from './items.service';
@@ -153,6 +154,29 @@ export class ItemsController {
       res.setHeader('Cache-Control', 'public, max-age=31536000, immutable');
     }
     res.send(item.code);
+  }
+
+  @Get(':id/web-v3.js')
+  async getWebHost(@Param('id') id: string, @Res() res) {
+    res.setHeader('Access-Control-Allow-Origin', '*');
+    res.setHeader('Cache-Control', 'private, no-store');
+    res.setHeader('X-Content-Type-Options', 'nosniff');
+    if (!/^[0-9]{1,19}$/.test(id)) throw new BadRequestException('用户标识无效');
+    const template = loaderCode('web-v3');
+    if (!template) throw new ServiceUnavailableException('扩展宿主暂不可用');
+    const purchases = await this.itemsService.getUserPurchases(id);
+    // This anonymous module only lists published versions. Author-only drafts stay inside the market.
+    const enabled = purchases.filter(p => p.isEnabled && p.status === ItemStatus.APPROVED
+      && (p.type === ItemType.EXTENSION || p.type === ItemType.THEME));
+    const versions = new Map(enabled.map(p => [p.projectId, p.id]));
+    const items = enabled.map(p => ({
+      id: p.id, name: p.name, identifier: p.identifier, type: p.type,
+      matchUrls: p.matchUrls ?? [],
+      dependencies: (p.dependencies ?? []).map(dep => versions.get(dep.projectId)).filter(Boolean),
+    }));
+    res.type('application/javascript').send(
+      'const __FISHPI_WEB_V3_ACCOUNT__ = ' + JSON.stringify({ userId: id, items }) + ';\n' + template,
+    );
   }
 
   @Get(':id/loader.js')

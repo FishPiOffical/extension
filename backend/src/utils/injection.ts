@@ -1,27 +1,26 @@
-import { readFileSync } from "fs"
+import { readFileSync } from "fs";
 import { join } from "path";
 
-let cachedLoaderCode: string | null = null;
+type LoaderVariant = 'loader' | 'web-v3';
+const templates = new Map<LoaderVariant, string>();
 
-export const loaderCode = () => {
-  if (cachedLoaderCode === null) {
+export const loaderCode = (variant: LoaderVariant = 'loader') => {
+  const cached = templates.get(variant);
+  if (cached) return cached;
+  const filename = variant + '.min.js';
+  for (const dir of [join(__dirname, '../..'), process.cwd()]) {
     try {
-      cachedLoaderCode = readFileSync(join(__dirname, '../../loader.min.js'), 'utf-8');
-    } catch {
-      try {
-        cachedLoaderCode = readFileSync(join(process.cwd(), 'loader.min.js'), 'utf-8');
-      } catch (e) {
-        console.error('Failed to read loader.min.js:', e);
-        return '';
-      }
+      const source = readFileSync(join(dir, filename), 'utf-8');
+      templates.set(variant, source);
+      return source;
+    } catch (e) {
+      if (e.code !== 'ENOENT') throw e;
     }
   }
-  return cachedLoaderCode;
+  return '';
 };
 
-export const clearLoaderTemplateCache = () => {
-  cachedLoaderCode = null;
-};
+export const clearLoaderTemplateCache = () => templates.clear();
 
 export const defaultAllowGlobals = [
   'crypto',
