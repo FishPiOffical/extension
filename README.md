@@ -22,6 +22,24 @@
 <script type="module" src="https://ext.adventext.fun/api/items/<user_oId>/loader.js"></script>
 ```
 
+### 新版 Web 站点
+
+新版浏览器端用当前已登录用户的摸鱼派 oId 加载 `GET /api/items/:id/web-v3.js`。模块使用 ES module，导入时只提供工厂函数。用户在扩展集市的「已购作品」管理开启的脚本和主题。此入口选择已审核的 Web 版本，保留用户选定的版本和依赖；APP 商品有独立接口。
+
+```js
+const { createWebHost } = await import(
+  'https://ext.adventext.fun/api/items/' + encodeURIComponent(userId) + '/web-v3.js'
+)
+const host = createWebHost({ userId, signal: controller.signal })
+if (host.update(location.href) === 'reload') location.reload()
+```
+
+- 由宿主在登录恢复后加载，并在 SPA 导航结束时同步调用 `update(location.href)`。以 `/` 开头的匹配规则比较 pathname，完整网址比较真实 href（包括查询和片段）；`*` 代表任意字符。经典站的域名规则仅在经典站生效。
+- `update` 返回 `ready` 时可以继续使用当前页面；离开一个正在运行且无法撤销的脚本的匹配范围时返回 `reload`，宿主应重新加载文档。主题随页面增减，匹配多个页面的同一脚本在文档内只启动一次。
+- 离开账号时，宿主先从 `hadScripts()` 判断原文档中是否已运行过脚本，随后中止 signal 或调用 `dispose()`。已执行脚本时需要换新文档；只有主题时可在原文档中移除样式。尚未完成的旧导入不能激活。
+- 这个入口与市场使用匿名跨域模块请求。接入站点不传登录令牌。扩展可用现有 GM、云存储及页面 DOM；旧版专用的已登录 `fishpi` SDK 在这里为 `undefined`。依赖它的扩展须先适配，页面结构和网址匹配也需按新版验证。
+- 新版模块跟服务端一起部署，执行 `npm run build` 会在 release 生成 `web-v3.min.js` 及经典加载器。旧服务尚未提供新版入口时，宿主保留普通页面。可在构建后用 `NODE_PATH=./backend/node_modules node --experimental-vm-modules --test tests/web-v3.test.mjs` 运行两种加载器专项。
+
 ## 扩展开发
 
 扩展分为基于 Javascript 的扩展和 CSS 的主题两大类，开发者可以根据需要选择开发类型。Javascript 脚本运行环境是在摸鱼派网站浏览器内，类似于油猴脚本的运行环境，提供了丰富的 API 供开发者使用。
