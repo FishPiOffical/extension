@@ -23,13 +23,22 @@ export class AuthController {
 
   @Get('getToken')
   async getToken(@Request() req) {
-    const apiKey = req.headers['fishpi-key'];
-    if (!apiKey) {
-      throw new BadRequestException('未提供 fishpi-key');
-    }
-    const keyStr = Array.isArray(apiKey) ? apiKey[0] : apiKey;
-    const fishpi = new Fishpi(keyStr);
     try {
+      const apiKey = req.headers['fishpi-key'];
+      if (!apiKey) {
+        const accessToken = this.authService.parseV3Token(req.headers['fishpi-key-v3']);
+        if (!accessToken) {
+          throw new BadRequestException('未提供 fishpi-key 或 fishpi-key-v3 令牌');
+        }
+        const user = await this.authService.fetchV3User(accessToken);
+        return await this.authService.login({
+          userName: user.userName,
+          oId: String(user.id),
+          userAvatarURL: user.userAvatarURL,
+        } as any);
+      }
+      const keyStr = Array.isArray(apiKey) ? apiKey[0] : apiKey;
+      const fishpi = new Fishpi(keyStr);
       const user = await fishpi.account.info();
       if (!user) {
         throw new BadRequestException('获取用户信息失败');
@@ -40,7 +49,10 @@ export class AuthController {
         userAvatarURL: user.avatar,
       } as any);
     } catch (error: any) {
-      throw new BadRequestException(error.message || '获取用户信息或登录失败');
+      if (error instanceof BadRequestException) {
+        throw error;
+      }
+      throw new BadRequestException(error?.message || '获取用户信息或登录失败');
     }
   }
 }

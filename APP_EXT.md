@@ -37,17 +37,24 @@
 
 ### 1. 换取系统登录 Token
 
-客户端（如 FishPi APP）在拥有用户的 FishPi `apiKey` 后，可以通过此接口直接在扩展商店进行静默登录并拿到扩展商店专属的 JWT 鉴权 Token。
+客户端（如 FishPi APP）在拥有用户的 FishPi `apiKey` 或 V3 访问令牌后，可以通过此接口直接在扩展商店进行静默登录并拿到扩展商店专属的 JWT 鉴权 Token。
 
 * **请求路径**：`GET /api/auth/getToken`
-* **请求头 (Headers)**：
-  * `fishpi-key`: `string` (必填，用户的 FishPi API Key 值)
+* **请求头 (Headers)**（二选一，同时提供时优先使用 `fishpi-key`）：
+  * `fishpi-key`: `string` (用户的 FishPi API Key 值)
+  * `fishpi-key-v3`: `string` (用户的 V3 访问令牌，也接受 `Bearer <token>` 形式；服务端通过 V3 `GET /api/v3/me` 校验身份)
 * **请求示例**：
   ```http
   GET /api/auth/getToken HTTP/1.1
   Host: ext.adventext.fun
   fishpi-key: your-fishpi-api-key-here
   ```
+  ```http
+  GET /api/auth/getToken HTTP/1.1
+  Host: ext.adventext.fun
+  fishpi-key-v3: your-v3-access-token-here
+  ```
+  > `fishpi-key-v3` 适用于已接入 V3 的客户端；V3 访问令牌无效或过期时返回 400，提示 `V3 令牌无效或已过期`。
 * **正确返回示例 (`data` 内层数据)**：
   ```json
   {
