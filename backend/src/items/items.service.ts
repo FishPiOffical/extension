@@ -1036,12 +1036,16 @@ export class ItemsService {
 
       if (project.price > 0 && user.id !== project.authorId) {
         const typeLabel = ItemTypeLabels[project.type];
-        await this.usersService.updatePoints(user.username, -project.price, `购买${typeLabel} ${project.name}`);
         const author = await this.usersService.findById(project.authorId);
+        const authorIsVip = author ? await this.usersService.isVip(author.id) : false;
+        await this.usersService.updatePoints(user.username, -project.price, `购买${typeLabel} ${project.name}`);
         if (author?.username) {
-          await this.usersService.updatePoints(author.username, parseInt((project.price * 0.7).toString()), `出售${typeLabel} ${project.name}`);
+          const authorIncome = authorIsVip ? project.price : parseInt((project.price * 0.7).toString());
+          await this.usersService.updatePoints(author.username, authorIncome, `出售${typeLabel} ${project.name}`);
         }
-        await this.usersService.updatePoints('admin', parseInt((project.price * 0.3).toString()), `买卖${typeLabel} ${project.name} 手续费`);
+        if (!authorIsVip) {
+          await this.usersService.updatePoints('admin', parseInt((project.price * 0.3).toString()), `买卖${typeLabel} ${project.name} 手续费`);
+        }
       }
 
       await this.ensureProjectPurchase(project.id, userId);
