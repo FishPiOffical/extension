@@ -84,4 +84,9 @@ export class UsersService {
   getUser(username: string) {
     return new Fishpi().user(username);
   }
+
+  async isVip(userId: string): Promise<boolean> {
+    const vip = await new Fishpi().vipInfo(userId);
+    return vip.isVip;
+  }
 }
