@@ -9,11 +9,34 @@ interface WebItem {
   dependencies: number[];
 }
 
-// The API prepends this data as a JSON literal to the bundled ES module.
-declare const __FISHPI_WEB_V3_ACCOUNT__: { userId: string; items: WebItem[] };
+interface WebV3Runtime {
+  userId?: string;
+  webV3Items?: WebItem[];
+}
+
+const scriptUrl = new URL(import.meta.url);
+const scriptMatch = scriptUrl.pathname.match(/\/api\/items\/([^/]+)\/web-v3\.js$/);
+const scriptUserId = scriptMatch ? decodeURIComponent(scriptMatch[1]) : '';
+
+async function loadRuntimeItems(): Promise<WebItem[]> {
+  if (!scriptUserId) return [];
+  try {
+    const response = await fetch(
+      `${scriptUrl.origin}/api/items/${encodeURIComponent(scriptUserId)}/runtime.json?t=${Date.now()}`,
+      { cache: 'no-store' },
+    );
+    if (!response.ok) return [];
+    const runtime: WebV3Runtime = await response.json();
+    return Array.isArray(runtime?.webV3Items) ? runtime.webV3Items : [];
+  } catch {
+    return [];
+  }
+}
+
+const runtimeItems = await loadRuntimeItems();
 
 export function createWebHost({ userId, signal }: { userId: string; signal: AbortSignal }) {
-  if (userId !== __FISHPI_WEB_V3_ACCOUNT__.userId) throw new Error('扩展账号已变化');
+  if (userId !== scriptUserId) throw new Error('扩展账号已变化');
   const market = new URL(import.meta.url).origin;
   const scripts = new Map<number, WebItem>();
   const themes = new Map<number, HTMLLinkElement>();
@@ -37,7 +60,7 @@ export function createWebHost({ userId, signal }: { userId: string; signal: Abor
     if (page.origin !== location.origin) throw new Error('扩展页面地址已变化');
     const current = ++generation;
     const wanted = new Set<number>();
-    for (const item of __FISHPI_WEB_V3_ACCOUNT__.items) {
+    for (const item of runtimeItems) {
       if (!item.matchUrls.length || item.matchUrls.some(pattern => matchUrl(pattern, page.href, page.pathname))) {
         wanted.add(item.id);
       }
@@ -55,7 +78,7 @@ export function createWebHost({ userId, signal }: { userId: string; signal: Abor
         themes.delete(id);
       }
     }
-    for (const item of __FISHPI_WEB_V3_ACCOUNT__.items) {
+    for (const item of runtimeItems) {
       if (item.type !== 'theme' || !wanted.has(item.id) || themes.has(item.id)) continue;
       const link = document.createElement('link');
       link.rel = 'stylesheet';
@@ -104,7 +127,7 @@ export function createWebHost({ userId, signal }: { userId: string; signal: Abor
     return 'ready';
   }
 
-  for (const item of __FISHPI_WEB_V3_ACCOUNT__.items) {
+  for (const item of runtimeItems) {
     if (item.type === 'extension') scripts.set(item.id, item);
   }
   if (signal.aborted) dispose();
