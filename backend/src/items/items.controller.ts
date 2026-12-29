@@ -20,7 +20,6 @@ import { ItemsService } from './items.service';
 import { UsersService } from '../users/users.service';
 import { ItemStatus, ItemType } from './item.entity';
 import { defaultAllowGlobals, loaderCode } from '../utils/injection';
-import { createHash } from 'crypto';
 
 @Controller('items')
 export class ItemsController {
@@ -156,6 +155,55 @@ export class ItemsController {
     res.send(item.code);
   }
 
+  @Get(':id/runtime.json')
+  async getRuntimeData(@Param('id') id: string, @Res() res) {
+    res.setHeader('Access-Control-Allow-Origin', '*');
+    res.setHeader('Access-Control-Allow-Methods', 'GET, OPTIONS');
+    res.setHeader('Access-Control-Allow-Headers', 'Content-Type');
+    res.setHeader('Cache-Control', 'no-store');
+    res.setHeader('X-Content-Type-Options', 'nosniff');
+    res.type('application/json');
+    if (!/^[0-9]{1,19}$/.test(id)) throw new BadRequestException('用户标识无效');
+
+    const purchases = await this.itemsService.getUserPurchases(id);
+    const enabled = purchases.filter(p => p.isEnabled);
+    const jsItems = enabled
+      .filter(p => p.type === ItemType.EXTENSION)
+      .map(p => p.id);
+    const themeItems = enabled
+      .filter(p => p.type === ItemType.THEME)
+      .map(p => p.id);
+    const extensionData = enabled.map(p => ({
+      id: p.id,
+      name: p.name,
+      matchUrls: p.matchUrls ?? [],
+      identifier: p.identifier,
+      dependencies: (p.dependencies ?? []).map((dep: any) => dep.id),
+    }));
+
+    // This anonymous endpoint only lists published versions for the Web host.
+    // Author-only drafts stay inside the market.
+    const webEnabled = enabled.filter(p => p.status === ItemStatus.APPROVED
+      && (p.type === ItemType.EXTENSION || p.type === ItemType.THEME));
+    const versions = new Map(webEnabled.map(p => [p.projectId, p.id]));
+    const webV3Items = webEnabled.map(p => ({
+      id: p.id,
+      name: p.name,
+      identifier: p.identifier,
+      type: p.type,
+      matchUrls: p.matchUrls ?? [],
+      dependencies: (p.dependencies ?? []).map(dep => versions.get(dep.projectId)).filter(Boolean),
+    }));
+
+    res.send(JSON.stringify({
+      userId: id,
+      jsItems,
+      themeItems,
+      extensionData,
+      webV3Items,
+    }));
+  }
+
   @Get(':id/web-v3.js')
   async getWebHost(@Param('id') id: string, @Res() res) {
     res.setHeader('Access-Control-Allow-Origin', '*');
@@ -164,84 +212,19 @@ export class ItemsController {
     if (!/^[0-9]{1,19}$/.test(id)) throw new BadRequestException('用户标识无效');
     const template = loaderCode('web-v3');
     if (!template) throw new ServiceUnavailableException('扩展宿主暂不可用');
-    const purchases = await this.itemsService.getUserPurchases(id);
-    // This anonymous module only lists published versions. Author-only drafts stay inside the market.
-    const enabled = purchases.filter(p => p.isEnabled && p.status === ItemStatus.APPROVED
-      && (p.type === ItemType.EXTENSION || p.type === ItemType.THEME));
-    const versions = new Map(enabled.map(p => [p.projectId, p.id]));
-    const items = enabled.map(p => ({
-      id: p.id, name: p.name, identifier: p.identifier, type: p.type,
-      matchUrls: p.matchUrls ?? [],
-      dependencies: (p.dependencies ?? []).map(dep => versions.get(dep.projectId)).filter(Boolean),
-    }));
-    res.type('application/javascript').send(
-      'const __FISHPI_WEB_V3_ACCOUNT__ = ' + JSON.stringify({ userId: id, items }) + ';\n' + template,
-    );
+    res.type('application/javascript').send(template);
   }
 
   @Get(':id/loader.js')
-  async getLoader(@Param('id') id: string, @Res() res, @Request() req) {
-    const origin = req.query.origin || '';
-    const cacheKey = `${id}:${origin}`;
-
+  async getLoader(@Param('id') id: string, @Res() res) {
     res.setHeader('Access-Control-Allow-Origin', '*');
     res.setHeader('Access-Control-Allow-Methods', 'GET, OPTIONS');
     res.setHeader('Access-Control-Allow-Headers', 'Content-Type');
     res.setHeader('Content-Type', 'application/javascript');
     res.setHeader('Cache-Control', 'no-cache');
-
-    const ifNoneMatch = req.headers['if-none-match'];
-
-    const cached = this.itemsService.getUserLoaderCache(cacheKey);
-    if (cached) {
-      res.setHeader('ETag', cached.etag);
-      if (ifNoneMatch && ifNoneMatch === cached.etag) {
-        res.status(304).end();
-        return;
-      }
-      res.send(cached.content);
-      return;
-    }
-
-    const user = await this.usersService.findById(id);
-    if (!user) {
-      res.send(`
-        const scriptSrc = new URL(import.meta.url);
-        console.info(\`访问 \${scriptSrc.origin} 登录账号添加扩展吧！\`);
-      `);
-      return;
-    }
-
-    const items = await this.itemsService.getUserPurchases(user.id);
-    const extensionIds = items.filter(p => p.type === 'extension' && p.isEnabled).map(i => i.id);
-    const themeIds = items.filter(p => p.type === 'theme' && p.isEnabled).map(i => i.id);
-    const extensionData = items.filter(p => p.isEnabled)
-      .filter(p => !origin || p.matchUrls.some((pattern: string) => new RegExp(pattern.replace(/\*/g, '.*')).test(origin)))
-      .map(i => ({ 
-        id: i.id, 
-        name: i.name, 
-        matchUrls: i.matchUrls,
-        identifier: i.identifier,
-        dependencies: i.dependencies?.map(d => d.id) || []
-      }));
-
-    const content = loaderCode()
-      .replace(/`{{#Ids}}`/, extensionIds.join(', '))
-      .replace(/`{{#Themes}}`/, themeIds.join(', '))
-      .replace(/['"`]{{#UserId}}['"`]/, `'${user.id}'`)
-      .replace(/\[`{{#ExtensionData}}`\]/, JSON.stringify(extensionData));
-
-    const etag = `W/"${createHash('md5').update(content).digest('hex')}"`;
-    res.setHeader('ETag', etag);
-
-    this.itemsService.setUserLoaderCache(cacheKey, content, etag, 60000);
-
-    if (ifNoneMatch && ifNoneMatch === etag) {
-      res.status(304).end();
-      return;
-    }
-
-    res.send(content);
+    const template = loaderCode();
+    if (!template) throw new ServiceUnavailableException('扩展加载器暂不可用');
+    res.send(template);
   }
 
   @Get(':id/app-extension')

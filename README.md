@@ -40,6 +40,19 @@ if (host.update(location.href) === 'reload') location.reload()
 - 这个入口与市场使用匿名跨域模块请求。接入站点不传登录令牌。扩展可用现有 GM、云存储及页面 DOM；旧版专用的已登录 `fishpi` SDK 在这里为 `undefined`。依赖它的扩展须先适配，页面结构和网址匹配也需按新版验证。
 - 新版模块跟服务端一起部署，执行 `npm run build` 会在 release 生成 `web-v3.min.js` 及经典加载器。旧服务尚未提供新版入口时，宿主保留普通页面。可在构建后用 `NODE_PATH=./backend/node_modules node --experimental-vm-modules --test tests/web-v3.test.mjs` 运行两种加载器专项。
 
+### 运行时数据与缓存
+
+`/api/items/:id/loader.js` 与 `/api/items/:id/web-v3.js` 是不含用户数据的静态 ES 模块，可被 CDN 长期缓存。模块运行时从 `import.meta.url` 解析出用户 ID，并请求 `GET /api/items/:id/runtime.json?t=<时间戳>`（`cache: 'no-store'`）获取当前生效数据：
+
+- `jsItems`：已启用的扩展版本 ID（经典加载器）。
+- `themeItems`：已启用的主题版本 ID（经典加载器）。
+- `extensionData`：已启用项目的 `id`、`name`、`matchUrls`、`identifier`、`dependencies`（经典加载器）。
+- `webV3Items`：已审核且已启用的扩展/主题版本（`id`、`name`、`identifier`、`type`、`matchUrls`、`dependencies`，依赖 ID 已映射到当前启用版本）。
+
+`runtime.json` 为公开接口（`Access-Control-Allow-Origin: *`、`Cache-Control: no-store`、`X-Content-Type-Options: nosniff`）；未知用户返回空集合，非法用户 ID 返回 400。
+
+缓存兼容：部署本版本前，ESA CDN 可能已按 JS 缓存旧的 `GET /api/items/<用户ID>/loader.js` 与 `web-v3.js`（约一年，忽略源站 `no-store`）。升级后需对 `/api/items/*` 的旧 JS 缓存做**一次性清理**，让客户端切换到新的静态模板；此后模板本身不再随用户数据变化，日常上下架或审核变更无需按用户逐个 Purge。
+
 ## 扩展开发
 
 扩展分为基于 Javascript 的扩展和 CSS 的主题两大类，开发者可以根据需要选择开发类型。Javascript 脚本运行环境是在摸鱼派网站浏览器内，类似于油猴脚本的运行环境，提供了丰富的 API 供开发者使用。

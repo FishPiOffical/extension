@@ -4,15 +4,36 @@ import { matchUrl, extensionEnvironment } from './environment';
 async function activate() {
   // @ts-ignore
   const scriptSrc = new URL(import.meta.url);
+  const scriptMatch = scriptSrc.pathname.match(/\/api\/items\/([^/]+)\/loader\.js$/);
+  if (!scriptMatch) return;
+  const userId = decodeURIComponent(scriptMatch[1]);
+
+  let runtime: any;
+  try {
+    const response = await fetch(
+      `${scriptSrc.origin}/api/items/${encodeURIComponent(userId)}/runtime.json?t=${Date.now()}`,
+      { cache: 'no-store' },
+    );
+    if (!response.ok) return;
+    runtime = await response.json();
+  } catch {
+    return;
+  }
+
+  const jsItems: any[] = Array.isArray(runtime?.jsItems) ? runtime.jsItems : [];
+  const themeItems: any[] = Array.isArray(runtime?.themeItems) ? runtime.themeItems : [];
+  const extensionData: any[] = Array.isArray(runtime?.extensionData) ? runtime.extensionData : [];
+
+  if (jsItems.length === 0 && themeItems.length === 0 && extensionData.length === 0) {
+    console.info(`访问 ${scriptSrc.origin} 登录账号添加扩展吧！`);
+    return;
+  }
+
   let token = '';
   if (location.host.includes('fishpi.cn')) {
     const { apiKey } = await fetch('/getApiKeyInWeb').then((r) => r.json())
     token = apiKey;
   }
-  const jsItems = [`{{#Ids}}`];
-  const themeItems = [`{{#Themes}}`];
-  const userId = '{{#UserId}}';
-  const extensionData = [`{{#ExtensionData}}`] as any[];
   const activationMap = new Map<any, Promise<void>>();
 
   async function activateExtension(item: any) {
